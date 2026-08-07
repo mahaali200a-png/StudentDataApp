@@ -16,7 +16,7 @@ jobs:
 
       - name: Extract project
         run: |
-          mkdir project
+          mkdir -p project
           unzip -q StudentDataApp_v1.zip -d project
 
       - name: Set up JDK
@@ -25,17 +25,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+      - name: Fix Gradle version
+        working-directory: project
+        run: |
+          find . -name gradle-wrapper.properties -exec sed -i 's/gradle-8\.7/gradle-8.9/g' {} \;
+          find . -name gradlew -exec chmod +x {} \;
 
       - name: Build APK
         working-directory: project
-        run: gradle assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: StudentDataApp-APK
-          path: project/app/build/outputs/apk/debug/*.apk
+          path: project/app/build/outputs/apk/debug/app-debug.apk
