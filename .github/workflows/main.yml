@@ -25,18 +25,33 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Fix Gradle version
-        working-directory: project
+      - name: Find Android project
         run: |
-          find . -name gradle-wrapper.properties -exec sed -i 's/gradle-8\.7/gradle-8.9/g' {} \;
-          find . -name gradlew -exec chmod +x {} \;
+          SETTINGS=$(find project -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: Android project settings file was not found."
+            find project -maxdepth 5 -type f | head -n 100
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+
+          echo "Android project found at: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Build APK
-        working-directory: project
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: StudentDataApp-APK
-          path: project/app/build/outputs/apk/debug/app-debug.apk
+          name: StudentDataApp-debug
+          path: project/**/app/build/outputs/apk/debug/*.apk
