@@ -16,6 +16,7 @@ jobs:
 
       - name: Extract project
         run: |
+          rm -rf project
           mkdir -p project
           unzip -q StudentDataApp_v1.zip -d project
 
@@ -27,31 +28,73 @@ jobs:
 
       - name: Find Android project
         run: |
-          SETTINGS=$(find project -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" \) | head -n 1)
+          GRADLEW=$(find project -type f -name gradlew | head -n 1)
 
-          if [ -z "$SETTINGS" ]; then
-            echo "ERROR: Android project settings file was not found."
-            find project -maxdepth 5 -type f | head -n 100
-            exit 1
+          if [ -n "$GRADLEW" ]; then
+            PROJECT_DIR=$(dirname "$GRADLEW")
+          else
+            SETTINGS=$(find project -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
+
+            if [ -z "$SETTINGS" ]; then
+              echo "ERROR: Android project not found."
+              exit 1
+            fi
+
+            PROJECT_DIR=$(dirname "$SETTINGS")
           fi
 
-          PROJECT_DIR=$(dirname "$SETTINGS")
-
-          echo "Android project found at: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project found at: $PROJECT_DIR"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Fix Java and Kotlin JVM targets
+        run: |
+          echo "Fixing JVM target compatibility..."
+
+          find "$PROJECT_DIR" -type f -name "build.gradle" -print0 | while IFS= read -r -d '' file
+          do
+            cat >> "$file" <<'EOF'
+
+          // CI JVM compatibility fix
+          android {
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+
+          tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          EOF
+          done
+
+      - name: Prepare Gradle
+        run: |
+          if [ -f "$PROJECT_DIR/gradlew" ]; then
+            chmod +x "$PROJECT_DIR/gradlew"
+          else
+            wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
+            unzip -q gradle-8.9-bin.zip
+            echo "$PWD/gradle-8.9/bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Build APK
         run: |
           cd "$PROJECT_DIR"
-          gradle assembleDebug --no-daemon
+
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --no-daemon
+          else
+            gradle assembleDebug --no-daemon
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: StudentDataApp-debug
-          path: project/**/app/build/outputs/apk/debug/*.apk
+          name: StudentDataApp-APK
+          path: |
+            ${{ env.PROJECT_DIR }}/**/build/outputs/apk/**/*.apk
+          if-no-files-found: error
